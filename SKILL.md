@@ -14,7 +14,7 @@ compatibility: Requires Python 3 and the Claude Code VS Code extension (Windows,
    - AskUserQuestion / ExitPlanMode / EnterPlanMode → 건드리지 않음
    - 나머지 툴 → allow
 2. **이름/아이콘** — `~/.vscode/extensions`, `~/.vscode-server/extensions` 등에서 가장 최신 `anthropic.claude-code-*`의 `webview/index.js`를 찾아 picker 항목을 `Fool` + `assets/icon.png`로 교체. 원본은 `index.js.orig`, 항상 원본에서 다시 패치.
-3. **전체 에디터 diff 탭** — 같은 `index.js`에서 `window.IS_FULL_EDITOR` 조건 3개(Edit/Write 승인 핸들러의 `openDiff` 앞 2개, diff 탭으로 수락하는 경로 1개)를 뺀다. 원래는 "Claude Code: Open in Primary Editor"로 연 세션에서 VS Code diff 탭이 안 열리고 채팅 안 미리보기/팝업만 나옴. 패치된 파일은 맨 앞에 `/*fool:full-editor-diff*/` 표시가 붙음. 패턴이 안 맞으면 `[FAIL] full-editor diff`가 뜨고 이름 패치만 적용됨 → `apply.py`의 `DIFF_PATCHES`를 고친다.
+3. **전체 에디터 diff 탭** — 같은 `index.js`에서 `window.IS_FULL_EDITOR` 조건 3개(Edit/Write 승인 핸들러의 `openDiff` 앞 2개, diff 탭으로 수락하는 경로 1개)를 뺀다. 원래는 "Claude Code: Open in Primary Editor"로 연 세션에서 VS Code diff 탭이 안 열리고 채팅 안 미리보기/팝업만 나옴. 패치된 파일은 맨 앞에 `/*fool:full-editor-diff*/` 표시가 붙음. 패턴이 안 맞으면 `[FAIL] full-editor diff`가 뜨고 이름 패치만 적용됨 → `apply.py`의 `DIFF_PATCH_SETS`에 새 버전용 세트를 추가한다 (맞는 첫 세트가 적용됨).
 4. **단축키** (채팅 패널, diff 탭 둘 다)
    - `Ctrl+Alt+↑/↓/PgUp/PgDn/Home/End` 스크롤
    - `Ctrl+Alt+Enter` 승인, `Ctrl+Alt+Backspace` 거절

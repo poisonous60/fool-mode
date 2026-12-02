@@ -73,13 +73,25 @@ PATTERN = re.compile(
 #     if(window.IS_FULL_EDITOR)return;let n=new AbortController;...t.openDiff(...)
 #     2.1.332+: if(window.IS_FULL_EDITOR||t.config.value?.confined)return;let r=new AbortController;
 #     (only IS_FULL_EDITOR is removed; the confined check stays)
+#     2.1.334+: the guard moved into a helper, also used by the in-chat diff modal's `asks`:
+#       function W8(e){return!window.IS_FULL_EDITOR&&!e.config.peek()?.confined}
+#       ...if(!W8(t))return;let r=new AbortController;...t.openDiff(...)
+#     (IS_FULL_EDITOR is removed from the helper, so a full-editor session acts like the side panel)
 #   accept path that saves through the open diff tab:
 #     if(window.IS_FULL_EDITOR||!t.acceptDiff||b!==null)return;
-# (regex, replacement, expected match count)
-DIFF_PATCHES = [
-    (re.compile(r'if\(window\.IS_FULL_EDITOR(?:\|\|([\w$]+\.config\.value\?\.confined))?\)return;(let [\w$]+=new AbortController;)'),
-     lambda m: (f'if({m[1]})return;' if m[1] else '') + m[2], 2),
-    (re.compile(r'if\(window\.IS_FULL_EDITOR\|\|(![\w$]+\.acceptDiff\|\|)'), r'if(\1', 1),
+# Each set is [(regex, replacement, expected match count)]; the first set that fully matches is applied.
+DIFF_ACCEPT = (re.compile(r'if\(window\.IS_FULL_EDITOR\|\|(![\w$]+\.acceptDiff\|\|)'), r'if(\1', 1)
+DIFF_PATCH_SETS = [
+    [  # 2.1.334+
+        (re.compile(r'function ([\w$]+)\(([\w$]+)\)\{return!window\.IS_FULL_EDITOR&&(!\2\.config\.peek\(\)\?\.confined)\}'),
+         r'function \1(\2){return \3}', 1),
+        DIFF_ACCEPT,
+    ],
+    [  # up to 2.1.332
+        (re.compile(r'if\(window\.IS_FULL_EDITOR(?:\|\|([\w$]+\.config\.value\?\.confined))?\)return;(let [\w$]+=new AbortController;)'),
+         lambda m: (f'if({m[1]})return;' if m[1] else '') + m[2], 2),
+        DIFF_ACCEPT,
+    ],
 ]
 DIFF_MARK = "/*fool:full-editor-diff*/"
 
@@ -143,6 +155,9 @@ MD_GLOBS = [
     (HOME / ".vscode-server" / "cli" / "servers", "*/server/extensions/markdown-language-features/media/index.js"),
     (Path("/mnt/c/Users"), "*/AppData/Local/Programs/Microsoft VS Code/*/resources/app/extensions/markdown-language-features/media/index.js"),
     (Path("/mnt/c/Users"), "*/AppData/Local/Programs/Microsoft VS Code/resources/app/extensions/markdown-language-features/media/index.js"),
+    # native Windows (user install)
+    (HOME / "AppData" / "Local" / "Programs" / "Microsoft VS Code", "*/resources/app/extensions/markdown-language-features/media/index.js"),
+    (HOME / "AppData" / "Local" / "Programs" / "Microsoft VS Code", "resources/app/extensions/markdown-language-features/media/index.js"),
 ]
 
 
@@ -209,17 +224,21 @@ def webview_patch(label, desc):
                 f"label:{js_str(label)},description:{js_str(desc)}}}")
         text = text[:m.start()] + repl + text[m.end():]
 
-        diff_ok = True
-        for rx, sub, want in DIFF_PATCHES:
-            got = len(rx.findall(text))
-            if got != want:
-                diff_ok = False
-                print(f"  [FAIL] full-editor diff: expected {want} of {rx.pattern}, found {got}. "
-                      "Extension code changed; update DIFF_PATCHES in apply.py.")
-        if diff_ok:
-            for rx, sub, _ in DIFF_PATCHES:
-                text = rx.sub(sub, text)
-            text = DIFF_MARK + text
+        diff_ok = False
+        misses = []
+        for patches in DIFF_PATCH_SETS:
+            counts = [len(rx.findall(text)) for rx, _, _ in patches]
+            if all(got == want for got, (_, _, want) in zip(counts, patches)):
+                for rx, sub, _ in patches:
+                    text = rx.sub(sub, text)
+                text = DIFF_MARK + text
+                diff_ok = True
+                break
+            misses += [f"expected {want} of {rx.pattern}, found {got}"
+                       for got, (rx, _, want) in zip(counts, patches) if got != want]
+        if not diff_ok:
+            print("  [FAIL] full-editor diff: no DIFF_PATCH_SETS entry matches. Extension code changed; "
+                  "update DIFF_PATCH_SETS in apply.py.\n    " + "\n    ".join(misses))
 
         sw = FOCUS_SWITCH.findall(text)
         cases = FOCUS_CASE.findall(text)
