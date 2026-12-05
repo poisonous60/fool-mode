@@ -61,10 +61,12 @@ EXT_ROOTS = [
 ]
 
 # acceptEdits:{icon:m(dAe,{}),iconV2:m(dFt,{}),iconV2Small:m(uFt,{}),label:"Edit automatically",description:"..."}
-# Minified names change per release, so match the shape.
+# 2.1.337+: no `icon:` key, label "Accept edits":
+#   acceptEdits:{iconV2:d(XXe,{}),iconV2Small:d(ZXe,{}),label:"Accept edits",description:"..."}
+# Minified names change per release, so match the shape. Group 1 = JSX factory.
 PATTERN = re.compile(
-    r'acceptEdits:\{icon:([\w$]+)\([\w$]+,\{\}\),iconV2:\1\([\w$]+,\{\}\),'
-    r'iconV2Small:\1\([\w$]+,\{\}\),label:"Edit automatically",description:"[^"]*"\}'
+    r'acceptEdits:\{(?:icon:[\w$]+\([\w$]+,\{\}\),)?iconV2:([\w$]+)\([\w$]+,\{\}\),'
+    r'iconV2Small:\1\([\w$]+,\{\}\),label:"[^"]*",description:"[^"]*"\}'
 )
 
 
@@ -82,6 +84,13 @@ PATTERN = re.compile(
 # Each set is [(regex, replacement, expected match count)]; the first set that fully matches is applied.
 DIFF_ACCEPT = (re.compile(r'if\(window\.IS_FULL_EDITOR\|\|(![\w$]+\.acceptDiff\|\|)'), r'if(\1', 1)
 DIFF_PATCH_SETS = [
+    [  # 2.1.337+: upstream dropped IS_FULL_EDITOR from the openDiff helper (function uD(e){return!e.config.peek()?.confined})
+       # and from the accept path. Only the in-chat diff modal's `asks` still has it:
+       #   function N7e(e,t){...return(t==="jetbrains"||!!window.IS_FULL_EDITOR||!uD(e))&&(e.permissionRequests.peek()...
+       # Removing it stops the in-chat modal popping up alongside the native diff tab in a full-editor session.
+        (re.compile(r'(\([\w$]+==="jetbrains"\|\|)!!window\.IS_FULL_EDITOR\|\|(![\w$]+\([\w$]+\)\)&&\([\w$]+\.permissionRequests\.peek\(\))'),
+         r'\1\2', 1),
+    ],
     [  # 2.1.334+
         (re.compile(r'function ([\w$]+)\(([\w$]+)\)\{return!window\.IS_FULL_EDITOR&&(!\2\.config\.peek\(\)\?\.confined)\}'),
          r'function \1(\2){return \3}', 1),
@@ -129,7 +138,8 @@ EXT_PATCHES = [
      r'async notifyFocusLastMessage(foolArg){\1,fool:foolArg}'),
     # openFile: a PDF link (`file.pdf#L16`) opens in the PDF viewer at that page (pdfPreview.setPage, see PDF_JS).
     #   let i=ee.Uri.file(s),a=!0;...n?.pinned&&{preview:!1}};ee.window.showTextDocument(i,d).then((p)=>{if(t?.searchText)
-    (re.compile(r'(let ([\w$]+)=([\w$]+)\.Uri\.file\(([\w$]+)\),([\w$]+)=!0;.{0,1500}?\.pinned&&\{preview:!1\}\};)'
+    #   2.1.337+: let s=J.Uri.file(o),i=!0,a=!1;...
+    (re.compile(r'(let ([\w$]+)=([\w$]+)\.Uri\.file\(([\w$]+)\),([\w$]+)=!0(?:,[\w$]+=![01])*;.{0,1500}?\.pinned&&\{preview:!1\}\};)'
                 r'(?=(?:if\([^{}]*\)\{[^{}]*return\})?\3\.window\.showTextDocument\(\2,([\w$]+)\)\.then\(\([\w$]+\)=>\{if\(([\w$]+)\?\.searchText\))', re.S),
      r'\1if(/\\.pdf$/i.test(\4)&&\5){/*fool:pdf-page*/let foolPg=\7?.startLine;'
      r'Promise.resolve(foolPg?\3.commands.executeCommand("pdfPreview.setPage",\4,foolPg):!1).catch(()=>!1)'
